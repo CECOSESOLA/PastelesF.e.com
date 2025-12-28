@@ -1,0 +1,1426 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pedidos de Comida Rápida</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3ff6;
+        }
+        .scroll-container::-webkit-scrollbar {
+            display: none;
+        }
+        .scroll-container {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Estilos para los modales */
+        .modal-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.75);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 2.5rem;
+            border-radius: 1rem;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+            width: 90%;
+            max-width: 400px;
+        }
+        .report-modal-content {
+            max-width: 800px;
+            max-height: 90vh;
+            overflow-y: auto;
+            text-align: left;
+        }
+        
+        /* ESTILO CLAVE: Diseño de la tarjeta de lista y resaltado de selección */
+        .product-card {
+            cursor: default;
+            display: flex; 
+            align-items: center; 
+            justify-content: space-between; 
+            padding: 0.75rem; 
+            margin-bottom: 0.5rem; 
+            border-radius: 1rem; /* Aseguramos que el borde sea visible en el resaltado */
+            border: 2px solid #f97316; /* Color original del borde (naranja) */
+            transition: all 0.2s ease-in-out; /* Transicion para el efecto de seleccion */
+        }
+        
+        .product-card.selected {
+            border-color: #10b981; /* Borde verde para la seleccion */
+            box-shadow: 0 4px 15px rgba(16, 185, 129, 0.4); /* Sombra para destacar */
+        }
+
+        .product-image {
+            width: 80px; 
+            height: 80px;
+            object-fit: cover;
+            border-radius: 0.5rem;
+            flex-shrink: 0; 
+        }
+        
+        .info-container {
+            flex-grow: 1; 
+            margin-left: 1rem;
+        }
+
+        .qty-control-container {
+            flex-shrink: 0; 
+        }
+
+        .item-count {
+            transition: all 0.1s ease-in-out;
+        }
+        .item-count:hover {
+            background-color: #f3f4f6;
+        }
+        .qty-btn {
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+            transition: background-color 0.1s;
+        }
+
+        /* Otros estilos */
+        #transactions-list {
+            max-height: 250px;
+            overflow-y: auto;
+            border-radius: 0.5rem;
+            border: 1px solid #e5e7eb;
+        }
+        #toast-notification {
+            position: fixed;
+            bottom: 6rem; 
+            right: 1rem;
+            background-color: #10b981;
+            color: white;
+            padding: 1rem 1.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            /* --- MODIFICACIÓN CLAVE AQUÍ --- */
+            /* Sobreescribimos la visibilidad para asegurar que SIEMPRE esté oculto */
+            opacity: 0 !important; 
+            visibility: hidden !important;
+            /* --- FIN DE MODIFICACIÓN --- */
+            transition: opacity 0.3s ease-in-out, visibility 0.3s ease-in-out;
+            z-index: 90; 
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+        }
+        #toast-notification.show {
+            /* Aunque el JS le añada esta clase, las reglas !important de arriba lo mantienen oculto */
+            opacity: 1;
+            visibility: visible;
+        }
+
+        /* Estilos para impresión (Ocultar elementos no esenciales) */
+        @media print {
+            body > :not(#report-modal) {
+                display: none !important;
+            }
+            #report-modal {
+                position: static !important;
+                display: block !important;
+                /* Reiniciar el estilo del modal para impresión */
+                background-color: white !important;
+                width: 100% !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .modal-overlay {
+                /* Asegurar que la superposición no interfiera */
+                background-color: transparent !important;
+            }
+            .modal-content.report-modal-content {
+                max-width: none !important;
+                max-height: none !important;
+                overflow-y: visible !important;
+                box-shadow: none !important;
+                padding: 1rem !important; /* Pequeño padding para el contenido impreso */
+            }
+            
+            /* Ocultar botones de acción en el modal de impresión */
+            #report-actions, #report-close-btn, #close-sales-btn, #toggle-transactions-btn {
+                display: none !important;
+            }
+            
+            /* Asegurar que las transacciones sean visibles para la impresión */
+            #transactions-container {
+                display: block !important;
+            }
+            
+            h3 {
+                border-bottom: 2px solid black !important;
+                padding-bottom: 0.5rem !important;
+            }
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen">
+
+    <!-- Header con navegacion -->
+    <header class="bg-white shadow-md p-4 sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <!-- Contenedor para el titulo (izquierda) -->
+            <h1 class="text-2xl font-bold text-gray-800">Pasteles POS</h1>
+
+            <!-- Contenedor para los botones (derecha) -->
+            <div class="flex items-center space-x-2 sm:space-x-4">
+                <!-- Botón para el Reporte de Ventas -->
+                <button id="report-button" class="bg-blue-500 text-white px-3 sm:px-4 py-2 rounded-full font-medium shadow-lg hover:bg-blue-600 transition-colors text-sm sm:text-base">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 sm:h-5 sm:w-5 inline-block sm:mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0l-3-3m0 0l-3 3"/>
+                    </svg>
+                    <span class="hidden sm:inline">Ver Reporte</span>
+                </button>
+
+                <!-- Botón de Cambio de Precios -->
+                <button id="price-change-button" class="bg-orange-500 text-white px-3 sm:px-4 py-2 rounded-full font-medium shadow-lg hover:bg-orange-600 transition-colors text-sm sm:text-base">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 sm:h-5 sm:w-5 inline-block sm:mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M18 14h.01" />
+                    </svg>
+                    <span class="hidden sm:inline">Cambio de Precios</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenido principal: Lista de productos -->
+    <main class="max-w-screen-xl mx-auto p-4 flex-grow overflow-y-auto mt-8 w-full md:max-w-4xl" id="main-content">
+        <!-- Contenedor para el control de la tasa de cambio (Visible solo en modo edición) -->
+        <div id="dollar-rate-control" class="hidden bg-yellow-50 p-4 rounded-xl shadow-md mb-6 border border-yellow-300">
+            <h3 class="text-lg font-semibold text-yellow-800 mb-3">Tasa de Cambio (Bs./$)</h3>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center space-y-3 sm:space-y-0 sm:space-x-3">
+                <input type="number" step="0.01" id="dollar-rate-input" class="w-full p-3 rounded-lg border-2 border-yellow-400 text-center text-xl font-mono focus:outline-none focus:ring-2 focus:ring-yellow-500" placeholder="Ej: 36.50">
+            </div>
+        </div>
+
+        <!-- CLASE CLAVE: Siempre grid-cols-1 para la vista de lista -->
+        <div id="product-list" class="grid justify-center grid-cols-1 gap-3">
+
+            <!-- Tarjeta de Producto 1 (Bandeja Cruda) -->
+            <div class="product-card bg-white shadow-md relative transition-shadow hover:shadow-lg" data-product="bandeja-cruda" data-price="0.00" data-name="Bandeja Cruda">
+                <!-- Imagen -->
+                <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT2SqP3tWUlz08-9Fi2xzY_8CCrkGBzpC4dnw&s" alt="Bandeja de Pasteles Crudos" class="product-image">
+                
+                <!-- Información (Nombre y Precio) -->
+                <div class="info-container flex flex-col justify-center">
+                    <h2 class="text-base font-semibold text-gray-800 mb-0.5">Bandeja Cruda</h2>
+                    <span class="text-xl font-bold text-orange-600 price-display">Bs. 0.00</span>
+                </div>
+                
+                <!-- Controles de Cantidad -->
+                <div class="qty-control-container flex justify-center items-center bg-gray-100 rounded-full p-1.5 shadow-inner">
+                    <button class="qty-btn bg-red-400 hover:bg-red-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="decrement">
+                        &minus;
+                    </button>
+                    <span class="item-count text-xl font-bold text-gray-800 mx-2 sm:mx-3 px-2 sm:px-3 py-1 bg-white rounded-lg shadow-inner cursor-pointer" data-action="open-modal" title="Click para ingresar cantidad manual">
+                        0
+                    </span>
+                    <button class="qty-btn bg-green-400 hover:bg-green-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="increment">
+                        +
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tarjeta de Producto 2 (Combos De Pasteles) -->
+            <div class="product-card bg-white shadow-md relative transition-shadow hover:shadow-lg" data-product="queso" data-price="0.00" data-name="Combos De Pasteles">
+                <!-- Imagen -->
+                <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQmzAO60oWMCDWwGzXfYyvx9g2OSInXdF_6RA&s" alt="Pasteles de Queso" class="product-image">
+                
+                <!-- Información (Nombre y Precio) -->
+                <div class="info-container flex flex-col justify-center">
+                    <h2 class="text-base font-semibold text-gray-800 mb-0.5">Combos De Pasteles</h2>
+                    <div class="flex items-center justify-between mt-auto">
+                        <span class="text-xl font-bold text-orange-600 price-display">Bs. 0.00 </span>
+                    </div>
+                </div>
+                
+                <!-- Controles de Cantidad -->
+                <div class="qty-control-container flex justify-center items-center bg-gray-100 rounded-full p-1.5 shadow-inner">
+                    <button class="qty-btn bg-red-400 hover:bg-red-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="decrement">
+                        &minus;
+                    </button>
+                    <span class="item-count text-xl font-bold text-gray-800 mx-2 sm:mx-3 px-2 sm:px-3 py-1 bg-white rounded-lg shadow-inner cursor-pointer" data-action="open-modal" title="Click para ingresar cantidad manual">
+                        0
+                    </span>
+                    <button class="qty-btn bg-green-400 hover:bg-green-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="increment">
+                        +
+                    </button>
+                </div>
+            </div>
+
+            <!-- Tarjeta de Producto 3 (Jugo Natural) -->
+            <div class="product-card bg-white shadow-md relative transition-shadow hover:shadow-lg" data-product="jugo" data-price="0.00" data-name="Jugo Natural">
+                <!-- Imagen -->
+                <img src="https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTKj-rBMqSFySc2WGq-pNk3F5aeeRWRVc1CJw&s" alt="Jugo Natural" class="product-image">
+                
+                <!-- Información (Nombre y Precio) -->
+                <div class="info-container flex flex-col justify-center">
+                    <h2 class="text-base font-semibold text-gray-800 mb-0.5">Jugo Natural</h2>
+                    <div class="flex items-center justify-between mt-auto">
+                        <span class="text-xl font-bold text-orange-600 price-display">Bs. 0.00</span>
+                    </div>
+                </div>
+                
+                <!-- Controles de Cantidad -->
+                <div class="qty-control-container flex justify-center items-center bg-gray-100 rounded-full p-1.5 shadow-inner">
+                    <button class="qty-btn bg-red-400 hover:bg-red-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="decrement">
+                        &minus;
+                    </button>
+                    <span class="item-count text-xl font-bold text-gray-800 mx-2 sm:mx-3 px-2 sm:px-3 py-1 bg-white rounded-lg shadow-inner cursor-pointer" data-action="open-modal" title="Click para ingresar cantidad manual">
+                        0
+                    </span>
+                    <button class="qty-btn bg-green-400 hover:bg-green-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="increment">
+                        +
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Tarjeta de Producto 4 (Pasteles Por Unidad) -->
+            <div class="product-card bg-white shadow-md relative transition-shadow hover:shadow-lg" data-product="combos" data-price="0.00" data-name="Pasteles Por Unidad">
+                <!-- Imagen -->
+                <img src="https://static.compreloadomicilio.com/hummpan/products/076/40.jpg" alt="Combos de Pasteles" class="product-image">
+                
+                <!-- Información (Nombre y Precio) -->
+                <div class="info-container flex flex-col justify-center">
+                    <h2 class="text-base font-semibold text-gray-800 mb-0.5">Pasteles Por Unidad</h2>
+                    <div class="flex items-center justify-between mt-auto">
+                        <span class="text-xl font-bold text-orange-600 price-display">Bs. 0.00</span>
+                    </div>
+                </div>
+                
+                <!-- Controles de Cantidad -->
+                <div class="qty-control-container flex justify-center items-center bg-gray-100 rounded-full p-1.5 shadow-inner">
+                    <button class="qty-btn bg-red-400 hover:bg-red-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="decrement">
+                        &minus;
+                    </button>
+                    <span class="item-count text-xl font-bold text-gray-800 mx-2 sm:mx-3 px-2 sm:px-3 py-1 bg-white rounded-lg shadow-inner cursor-pointer" data-action="open-modal" title="Click para ingresar cantidad manual">
+                        0
+                    </span>
+                    <button class="qty-btn bg-green-400 hover:bg-green-500 text-white font-bold rounded-full w-8 h-8 flex items-center justify-center text-2xl leading-none" data-action="increment">
+                        +
+                    </button>
+                </div>
+            </div>
+            
+        </div>
+    </main>
+    
+    <!-- Contenedor del total flotante -->
+    <div id="total-container" class="fixed bottom-0 left-0 right-0 p-4 bg-white shadow-xl flex justify-between items-center transition-transform duration-300 transform translate-y-full">
+        <div class="text-lg font-semibold text-gray-800">
+            Total artículos: <span id="total-items">0</span>
+        </div>
+        <div class="flex flex-col items-end space-y-1">
+            <div class="text-lg font-bold text-orange-600">
+                Total (Bs.): <span id="total-price">0.00</span>
+            </div>
+            <div class="text-sm font-medium text-green-600 bg-green-100 px-2 py-1 rounded-full">
+                Equivalente ($): <span id="total-usd-price">0.00</span>
+            </div>
+        </div>
+        <button id="pay-button" class="bg-orange-500 text-white px-6 py-2 rounded-full font-bold hover:bg-orange-600 transition-colors">
+            Pagar
+        </button>
+    </div>
+
+    <!-- TOAST Notification -->
+    <div id="toast-notification">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+        </svg>
+        <span id="toast-message"></span>
+    </div>
+
+
+    <!-- Modal 1: Contraseña para Cambio de Precios -->
+    <div id="password-modal" class="modal-overlay hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold text-gray-800 mb-4">Ingresa la contraseña</h3>
+            <p class="text-sm text-gray-600 mb-4">Para cambiar los precios, necesitas una contraseña.</p>
+            <input type="password" id="password-input" class="w-full p-3 rounded-lg border-2 border-gray-300 focus:outline-none focus:ring-2 focus:ring-orange-500 mb-4" placeholder="Contraseña">
+            <p id="password-error" class="text-red-500 mb-4 hidden">Contraseña incorrecta. Intenta de nuevo.</p>
+            <div class="flex justify-center space-x-4">
+                <button id="password-submit-btn" class="bg-orange-500 text-white px-6 py-2 rounded-full font-bold hover:bg-orange-600 transition-colors">
+                    Ingresar
+                </button>
+                <button id="password-close-btn" class="bg-gray-300 text-gray-800 px-6 py-2 rounded-full font-bold hover:bg-gray-400 transition-colors">
+                    Cerrar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 2: Reporte de Ventas -->
+    <div id="report-modal" class="modal-overlay hidden">
+        <div class="modal-content report-modal-content">
+            <h3 class="text-3xl font-bold text-gray-800 mb-6 border-b-2 pb-2 ">Resumen de Ventas</h3>
+            
+            <div class="space-y-4">
+                <!-- Resumen Acumulado -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div class="flex flex-col p-3 rounded-lg bg-green-100 border border-green-300">
+                        <span class="text-sm font-medium text-green-800">Total Vendido (Bs.)</span>
+                        <span id="modal-total-sales-display" class="text-3xl font-bold text-green-700">Bs. 0.00</span>
+                    </div>
+                    <div class="flex flex-col p-3 rounded-lg bg-green-100 border border-green-300">
+                        <span class="text-sm font-medium text-green-800">Total Vendido ($)</span>
+                        <span id="modal-total-sales-usd-display" class="text-3xl font-bold text-green-700">$ 0.00</span>
+                    </div>
+                </div>
+                <!-- Tasa de Cambio Utilizada (Promedio teórico, pero mostramos la última) -->
+                <div class="text-center text-sm font-medium text-gray-500 mt-2">
+                    Tasa de dólar actual: Bs. <span id="modal-dollar-rate-display">0.00</span> / $1
+                </div>
+
+                <h4 class="text-xl font-semibold text-gray-700 mt-6 mb-3">Unidades Vendidas por Producto:</h4>
+                <div class="grid grid-cols-2 gap-3">
+                    <div class="flex justify-between bg-blue-50 p-3 rounded-lg">
+                        <span class="text-sm text-gray-700">Bandejas Crudas</span>
+                        <span id="modal-bandeja-cruda-sold" class="font-bold text-blue-700">0</span>
+                    </div>
+                    <div class="flex justify-between bg-blue-50 p-3 rounded-lg">
+                        <span class="text-sm text-gray-700">Combos De Pasteles</span>
+                        <span id="modal-queso-sold" class="font-bold text-blue-700">0</span>
+                    </div>
+                    <div class="flex justify-between bg-blue-50 p-3 rounded-lg">
+                        <span class="text-sm text-gray-700">Jugo Natural</span>
+                        <span id="modal-jugo-sold" class="font-bold text-blue-700">0</span>
+                    </div>
+                    <div class="flex justify-between bg-blue-50 p-3 rounded-lg">
+                        <span class="text-sm text-gray-700">Pasteles Por Unidad</span>
+                        <span id="modal-combos-sold" class="font-bold text-blue-700">0</span>
+                    </div>
+                </div>
+
+                <!-- Contenedor para la funcionalidad de OCULTAR/MOSTRAR transacciones -->
+                <div class="mt-8">
+                    <!-- Botón para ocultar/mostrar -->
+                    <div class="flex justify-between items-center mb-3">
+                        <h4 class="text-xl font-semibold text-gray-700">Transacciones del Día:</h4>
+                        <button id="toggle-transactions-btn" class="bg-gray-200 text-gray-700 px-4 py-1 text-sm rounded-full font-medium hover:bg-gray-300 transition-colors shadow-sm">
+                            Mostrar
+                        </button>
+                    </div>
+
+                    <!-- Lista de Transacciones del Día (Contenedor que se oculta) -->
+                    <!-- CLAVE: Añadimos la clase 'hidden' por defecto -->
+                    <div id="transactions-container" class="hidden">
+                        <div id="transactions-list" class="bg-white shadow-inner p-2">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead>
+                                    <tr class="bg-gray-50 text-gray-500 uppercase text-xs">
+                                        <th class="py-2 px-3 text-left">Hora</th>
+                                        <th class="py-2 px-3 text-right">Monto (Bs.)</th>
+                                        <th class="py-2 px-3 text-right">Monto ($)</th>
+                                        <th class="py-2 px-3 text-left">Detalle</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="transactions-table-body" class="bg-white divide-y divide-gray-200 text-sm">
+                                    <!-- Aquí se inyectarán las transacciones -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- CONTENEDOR DE ACCIONES DE REPORTE (NUEVO) -->
+            <div id="report-actions" class="mt-8 grid grid-cols-2 gap-4">
+                <!-- Botón de Compartir por WhatsApp -->
+                <button id="whatsapp-share-btn" class="bg-green-500 text-white px-6 py-2 rounded-full font-bold hover:bg-green-600 transition-colors flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512" class="h-5 w-5 mr-2" fill="white">
+                        <path d="M380.9 97.2c-5.7-13.6-14.8-24.8-27.1-34.1-12.3-9.3-26.6-15.9-42.5-19.4-15.9-3.5-32.5-4.5-49.4-2.9-16.9 1.6-33.1 5.4-48.4 11.4l-11.8 4.7c-17.7 7.1-34.9 16.5-51 28.1-16.1 11.6-31 25.4-44.5 41.2s-25.5 35.1-33.8 54.3c-8.3 19.2-12.7 39.8-13.3 61.2s1.4 42.4 8.7 63.3c7.3 20.9 18.2 40.5 32.5 58.6l10.8 13.1c11.6 14.2 24.3 26.9 38.3 37.9l1.8 1.4c14 11 29 20.6 44.9 28.5 15.9 7.9 32.5 13.9 49.6 18c17.1 4.1 34.6 6 51.7 5.7 17.1-.3 34.1-1.9 50.7-5.1 16.6-3.2 32.7-7.7 48.2-13.5l11.6-4.3c15.5-5.8 30.7-12.8 45.3-21.1 14.6-8.3 28.4-17.8 41.2-28.7l1.7-1.4c12.8-10.9 24.5-23.2 34.9-36.8l10.8-14.2c10.4-13.6 19.1-28.3 26-44.1s12.5-33.3 15.3-51.1c2.8-17.8 3.5-35.9 2.1-54.1s-4.6-36.2-12.8-53.7c-8.2-17.5-19.7-33.6-34.1-47.8L380.9 97.2zM218.4 428.3c-23.7 0-46.3-5.7-66.2-17.6-19.9-11.9-36.5-28.8-48.5-48.5l-6.8-11.4c-4.8-8-10.7-15.6-17.6-22.7-6.9-7.1-14.4-13.6-22.3-19.5l-2.6-1.9c-8.3-6.1-16.7-11.9-25.1-17.3s-16.7-10.4-25.1-15.4c-8.4-5-16.8-9.6-25.1-13.9s-16.6-8-24.8-11.8c-8.2-3.8-16.4-7-24.5-9.7l-2.6-1.1c-8.1-2.6-16.2-4.7-24.1-6.1-7.9-1.4-15.8-2.1-23.5-2.1H18.9V91.7h19.5c10.4 0 20.5 1.5 30.1 4.5 9.6 3 18.7 7.4 27.2 13.1l2.4 1.9c8.5 5.7 16.5 12.1 23.9 19.3 7.4 7.2 14.2 15.2 20.3 23.9l2.4 3.4c6.1 8.7 11.5 18 16.2 27.8 4.7 9.8 8.6 20 11.8 30.7s5.4 21.3 6.6 32.3c1.2 11 .9 22.2-.7 33.3l-1.3 8.8c-.8 5.6-1.8 11.1-2.8 16.6-1 5.5-2 10.9-3.2 16.3l-1.9 8.2c-1.2 5.3-2.6 10.6-4.2 15.7-1.6 5.1-3.4 10.2-5.5 15.1l-2.6 5.8c-2.1 5-4.6 9.8-7.3 14.5s-5.7 9.1-8.9 13.4l-2.6 3.4c-3.2 4.3-6.9 8.3-11.1 11.9s-8.7 6.7-13.9 9.3l-2.9 1.4c-5.1 2.6-10.7 4.7-16.5 6.4-5.8 1.7-11.8 2.8-17.9 3.5l-2.6 .3c-6.1 .7-12.2 1-18.3 1H218.4zM218.4 374c-11.3 0-22.3-2.6-32.4-7.8-10.1-5.2-19-12.2-26.4-20.7l-15.3-17.4c-7.4-8.5-13.6-17.8-18.4-27.9-4.8-10.1-7.2-20.7-7.2-31.5s2.4-21.4 7.2-31.5c4.8-10.1 11-19.4 18.4-27.9l15.3-17.4c7.4-8.5 16.3-15.5 26.4-20.7 10.1-5.2 21.1-7.8 32.4-7.8s22.3 2.6 32.4 7.8c10.1 5.2 19 12.2 26.4 20.7l15.3 17.4c7.4 8.5 13.6 17.8 18.4 27.9s7.2 20.7 7.2 31.5-2.4 21.4-7.2 31.5c-4.8 10.1-11 19.4-18.4 27.9l-15.3 17.4c-7.4 8.5-16.3 15.5-26.4 20.7-10.1 5.2-21.1 7.8-32.4 7.8z"/>
+                    </svg>
+                    Compartir (WhatsApp)
+                </button>
+                
+                <!-- Botón de Imprimir Reporte -->
+                <button id="print-report-btn" class="bg-indigo-500 text-white px-6 py-2 rounded-full font-bold hover:bg-indigo-600 transition-colors flex items-center justify-center">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-2a2 2 0 00-2-2H9a2 2 0 00-2 2v2a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+                    </svg>
+                    Imprimir Reporte
+                </button>
+            </div>
+            <!-- FIN CONTENEDOR DE ACCIONES DE REPORTE -->
+
+            <!-- Botones de cierre y reinicio -->
+            <button id="close-sales-btn" class="mt-4 w-full bg-red-500 text-white px-6 py-2 rounded-full font-bold hover:bg-red-600 transition-colors mb-3">
+                Cerrar Caja (Reiniciar Ventas y Transacciones)
+            </button>
+            <button id="report-close-btn" class="w-full bg-gray-300 text-gray-800 px-6 py-2 rounded-full font-bold hover:bg-gray-400 transition-colors">
+                Cerrar Reporte
+            </button>
+        </div>
+    </div>
+    
+    <!-- Modal 3: Confirmación para Cerrar Caja -->
+    <div id="confirm-modal" class="modal-overlay hidden">
+        <div class="modal-content">
+            <h3 class="text-2xl font-bold text-gray-800 mb-4">Confirmación</h3>
+            <p class="text-lg text-gray-600 mb-6">¿Está seguro de cerrar caja y reiniciar los valores de ventas y transacciones?</p>
+            <div class="flex justify-center space-x-4">
+                <button id="confirm-yes-btn" class="bg-red-500 text-white px-6 py-2 rounded-full font-bold hover:bg-red-600 transition-colors">
+                    Sí, Cerrar Caja
+                </button>
+                <button id="confirm-no-btn" class="bg-gray-300 text-gray-800 px-6 py-2 rounded-full font-bold hover:bg-gray-400 transition-colors">
+                    No, Cancelar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Ingreso Manual de Cantidad -->
+    <div id="quantity-modal" class="modal-overlay hidden">
+        <div class="modal-content">
+            <h3 id="quantity-modal-title" class="text-2xl font-bold text-gray-800 mb-4">Ingresar Cantidad</h3>
+            <p class="text-sm text-gray-600 mb-4">Cantidad actual: <span id="current-quantity-display" class="font-bold">0</span></p>
+            
+            <input type="number" id="quantity-input" min="0" class="w-full p-3 rounded-lg border-2 border-gray-300 text-center text-xl font-mono focus:outline-none focus:ring-2 focus:ring-orange-500 mb-4" placeholder="0">
+            <p id="quantity-error" class="text-red-500 mb-4 hidden">Por favor, ingresa un número entero no negativo.</p>
+            <div class="flex justify-center space-x-4">
+                <button id="quantity-submit-btn" class="bg-green-500 text-white px-6 py-2 rounded-full font-bold hover:bg-green-600 transition-colors">
+                    Actualizar
+                </button>
+                <button id="quantity-close-btn" class="bg-gray-300 text-gray-800 px-6 py-2 rounded-full font-bold hover:bg-gray-400 transition-colors">
+                    Cancelar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Constantes y Variables ---
+        const SALES_STORAGE_KEY = 'fastFoodSalesData'; 
+        const PRICE_STORAGE_KEY = 'fastFoodProductPrices'; 
+        const CURRENT_ORDER_STORAGE_KEY = 'fastFoodCurrentOrder'; 
+        const DOLLAR_RATE_KEY = 'fastFoodDollarRate';
+        const TRANSACTIONS_KEY = 'fastFoodTransactions'; 
+
+        const priceChangeBtn = document.getElementById('price-change-button');
+        const reportButton = document.getElementById('report-button');
+        const productList = document.getElementById('product-list');
+        const mainContent = document.getElementById('main-content'); // Contenedor principal para el scroll
+        const totalContainer = document.getElementById('total-container');
+        const totalItemsSpan = document.getElementById('total-items');
+        const totalPriceSpan = document.getElementById('total-price');
+        const totalUsdPriceSpan = document.getElementById('total-usd-price'); 
+        const payButton = document.getElementById('pay-button');
+        
+        // Elementos de Control del Dólar
+        const dollarRateControl = document.getElementById('dollar-rate-control');
+        const dollarRateInput = document.getElementById('dollar-rate-input');
+
+        // Modales y Controles
+        const passwordModal = document.getElementById('password-modal');
+        const passwordInput = document.getElementById('password-input');
+        const passwordSubmitBtn = document.getElementById('password-submit-btn');
+        const passwordCloseBtn = document.getElementById('password-close-btn');
+        const passwordError = document.getElementById('password-error');
+        const reportModal = document.getElementById('report-modal');
+        const reportCloseBtn = document.getElementById('report-close-btn');
+        const closeSalesBtn = document.getElementById('close-sales-btn');
+        const confirmModal = document.getElementById('confirm-modal');
+        const confirmYesBtn = document.getElementById('confirm-yes-btn');
+        const confirmNoBtn = document.getElementById('confirm-no-btn');
+        const transactionsTableBody = document.getElementById('transactions-table-body'); 
+        const toastNotification = document.getElementById('toast-notification');
+        const toastMessage = document.getElementById('toast-message');
+        
+        // --- NUEVOS BOTONES DE ACCIÓN DEL REPORTE ---
+        const whatsappShareBtn = document.getElementById('whatsapp-share-btn');
+        const printReportBtn = document.getElementById('print-report-btn');
+        // ------------------------------------------
+
+        // Elementos del Modal de Cantidad
+        const quantityModal = document.getElementById('quantity-modal');
+        const quantityModalTitle = document.getElementById('quantity-modal-title');
+        const currentQuantityDisplay = document.getElementById('current-quantity-display');
+        const quantityInput = document.getElementById('quantity-input');
+        const quantitySubmitBtn = document.getElementById('quantity-submit-btn');
+        const quantityCloseBtn = document.getElementById('quantity-close-btn');
+        const quantityError = document.getElementById('quantity-error');
+
+        // Elementos de Reporte
+        const modalTotalSalesDisplay = document.getElementById('modal-total-sales-display');
+        const modalTotalSalesUsdDisplay = document.getElementById('modal-total-sales-usd-display');
+        const modalDollarRateDisplay = document.getElementById('modal-dollar-rate-display');
+        const modalBandejaCrudaSold = document.getElementById('modal-bandeja-cruda-sold');
+        const modalQuesoSold = document.getElementById('modal-queso-sold');
+        const modalJugoSold = document.getElementById('modal-jugo-sold');
+        const modalCombosSold = document.getElementById('modal-combos-sold');
+        
+        // Elementos de la nueva funcionalidad de ocultar/mostrar transacciones
+        const transactionsContainer = document.getElementById('transactions-container');
+        const toggleTransactionsBtn = document.getElementById('toggle-transactions-btn');
+
+
+        // Variables de estado
+        let editMode = false;
+        let totalItems = 0;
+        let totalPrice = 0;
+        let totalSales = 0;
+        let dollarRate = 0;
+        let totalBandejaCrudaSold = 0;
+        let totalQuesoSold = 0;
+        let totalJugoSold = 0;
+        let totalCombosSold = 0;
+        let transactions = []; 
+        let currentProductCard = null; 
+        let transactionsVisible = false; // Estado inicial para las transacciones
+        
+        // Variables para el control de la doble pulsación de Enter y navegación
+        let enterTimer = null;
+        const DOUBLE_PRESS_TIMEOUT = 300; // 300ms de margen entre pulsaciones
+
+        let selectedIndex = 0;
+        let productCards = []; // Se inicializa en initializeApp
+
+        const CORRECT_PASSWORD = '1234';
+
+
+        // --- Funciones de Persistencia (localStorage) ---
+
+        function saveDollarRate() {
+            localStorage.setItem(DOLLAR_RATE_KEY, dollarRate.toString());
+        }
+        
+        function loadDollarRate() {
+            const storedRate = localStorage.getItem(DOLLAR_RATE_KEY);
+            dollarRate = storedRate ? parseFloat(storedRate) : 36.00;
+            saveDollarRate(); 
+        }
+
+        function saveSalesData() {
+            const data = {
+                totalSales,
+                totalBandejaCrudaSold,
+                totalQuesoSold,
+                totalJugoSold,
+                totalCombosSold
+            };
+            localStorage.setItem(SALES_STORAGE_KEY, JSON.stringify(data));
+        }
+
+        function loadSalesData() {
+            const storedData = localStorage.getItem(SALES_STORAGE_KEY);
+            if (storedData) {
+                const data = JSON.parse(storedData);
+                totalSales = data.totalSales || 0;
+                totalBandejaCrudaSold = data.totalBandejaCrudaSold || 0;
+                totalQuesoSold = data.totalQuesoSold || 0;
+                totalJugoSold = data.totalJugoSold || 0;
+                totalCombosSold = data.totalCombosSold || 0;
+            }
+        }
+        
+        function saveTransactions() {
+            localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(transactions));
+        }
+
+        function loadTransactions() {
+            const storedTransactions = localStorage.getItem(TRANSACTIONS_KEY);
+            if (storedTransactions) {
+                try {
+                    transactions = JSON.parse(storedTransactions);
+                } catch (e) {
+                    console.error("Error al parsear transacciones:", e);
+                    transactions = [];
+                }
+            }
+        }
+
+        function savePrices() {
+            const prices = {};
+            document.querySelectorAll('.product-card').forEach(card => {
+                prices[card.dataset.product] = card.dataset.price;
+            });
+            localStorage.setItem(PRICE_STORAGE_KEY, JSON.stringify(prices));
+        }
+
+        function loadPrices() {
+            const storedPrices = localStorage.getItem(PRICE_STORAGE_KEY);
+            if (storedPrices) {
+                const prices = JSON.parse(storedPrices);
+                document.querySelectorAll('.product-card').forEach(card => {
+                    const productKey = card.dataset.product;
+                    if (prices[productKey] !== undefined) {
+                        card.dataset.price = prices[productKey];
+                        card.querySelector('.price-display').textContent = `Bs. ${parseFloat(prices[productKey]).toFixed(2)}`;
+                    }
+                });
+            } else {
+                savePrices();
+            }
+        }
+
+        function saveCurrentOrder() {
+            const order = {
+                items: totalItems,
+                price: totalPrice,
+                products: {}
+            };
+            document.querySelectorAll('.product-card').forEach(card => {
+                order.products[card.dataset.product] = parseInt(card.querySelector('.item-count').textContent);
+            });
+            localStorage.setItem(CURRENT_ORDER_STORAGE_KEY, JSON.stringify(order));
+        }
+
+        function loadCurrentOrder() {
+            const storedOrder = localStorage.getItem(CURRENT_ORDER_STORAGE_KEY);
+            if (storedOrder) {
+                const order = JSON.parse(storedOrder);
+                totalItems = order.items || 0;
+                totalPrice = order.price || 0;
+                
+                document.querySelectorAll('.product-card').forEach(card => {
+                    const productKey = card.dataset.product;
+                    const count = order.products[productKey] || 0;
+                    card.querySelector('.item-count').textContent = count;
+                });
+                
+                updateTotalContainer(false); 
+            }
+        }
+
+
+        // --- Inicialización y Eventos Globales ---
+        
+        function initializeApp() {
+            loadDollarRate();
+            loadPrices();
+            loadSalesData();
+            loadTransactions(); 
+            
+            // Inicializar la lista de tarjetas de productos
+            productCards = document.querySelectorAll('.product-card');
+            if (productCards.length > 0) {
+                updateSelection(0, false); // Establece la selección inicial (index 0)
+            }
+            
+            loadCurrentOrder(); 
+        }
+        
+        window.onload = initializeApp;
+        
+        // --- Lógica de Navegación por Teclado y Enter ---
+        
+        /**
+         * Determina si algún elemento de entrada de texto está actualmente enfocado.
+         * Esto previene que las teclas de atajo interfieran con la escritura.
+         */
+        function isAnyInputFocused() {
+            const focusedElement = document.activeElement;
+            return focusedElement.tagName === 'INPUT' || 
+                   focusedElement.tagName === 'TEXTAREA' ||
+                   focusedElement.contentEditable === 'true' ||
+                   (focusedElement.id === 'password-input' && passwordModal.style.display === 'flex') ||
+                   (focusedElement.id === 'quantity-input' && quantityModal.style.display === 'flex') ||
+                   (focusedElement.id === 'dollar-rate-input' && editMode);
+        }
+
+        /**
+         * Actualiza la seleccion visual y el indice, asegurando que el elemento esté visible.
+         * @param {number} newIndex - El nuevo índice a seleccionar.
+         * @param {boolean} isNavigation - Indica si es una navegacion real (para aplicar limites).
+         */
+        function updateSelection(newIndex, isNavigation = true) {
+            if (productCards.length === 0) return;
+
+            // 1. Quitar el resaltado de la tarjeta anterior (si existe)
+            if (productCards[selectedIndex]) {
+                productCards[selectedIndex].classList.remove('selected');
+            }
+
+            // 2. Calcular el nuevo índice (Asegurando que esté dentro de los límites)
+            if (isNavigation) {
+                newIndex = Math.max(0, Math.min(productCards.length - 1, newIndex));
+            }
+            
+            // 3. Actualizar el índice y añadir el resaltado
+            selectedIndex = newIndex;
+            
+            if (productCards[selectedIndex]) {
+                productCards[selectedIndex].classList.add('selected');
+                
+                // 4. Asegurar que la tarjeta seleccionada sea visible (Scroll)
+                // Usamos 'main-content' como contenedor de scroll si es necesario
+                productCards[selectedIndex].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+        
+        
+        // Escuchador global para la navegación, Enter, y +/- del teclado
+        document.addEventListener('keydown', (e) => {
+            // 1. Verificar si hay un campo de entrada enfocado o si estamos en modo edición.
+            const modalOpen = passwordModal.style.display === 'flex' || quantityModal.style.display === 'flex' || confirmModal.style.display === 'flex' || reportModal.style.display === 'flex';
+            const inputFocused = isAnyInputFocused();
+            
+            if (inputFocused || editMode) {
+                // Si estamos editando o en un input/modal, solo permitimos la navegación si no es una tecla de texto.
+                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                    // Evitamos que las flechas muevan el scroll de la página si estamos en un input, pero no actuamos en el producto.
+                    return; 
+                }
+                return;
+            }
+
+            if (productCards.length === 0) return;
+            
+            // --- Navegación con Flechas ---
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                updateSelection(selectedIndex - 1);
+            } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                updateSelection(selectedIndex + 1);
+            
+            // --- Control de Cantidad con + y - del Teclado Numérico ---
+            } else if (e.key === '+' || e.key === 'Add') {
+                e.preventDefault();
+                if (productCards[selectedIndex]) {
+                    changeQuantity(productCards[selectedIndex], 1);
+                    // showToast(`+1 ${productCards[selectedIndex].dataset.name}`); // Linea original
+                }
+            } else if (e.key === '-' || e.key === 'Subtract') {
+                e.preventDefault();
+                if (productCards[selectedIndex]) {
+                    changeQuantity(productCards[selectedIndex], -1);
+                    // showToast(`-1 ${productCards[selectedIndex].dataset.name}`); // Linea original
+                }
+            
+            // --- Lógica de Enter (Single / Double) ---
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+
+                // 1. Si el temporizador de Enter está activo, es DOBLE ENTER (PAGO)
+                if (enterTimer) {
+                    clearTimeout(enterTimer);
+                    enterTimer = null; 
+                    
+                    if (totalItems > 0) {
+                        payButton.click();
+                        // showToast("Pago rápido activado con Doble Enter."); // Linea original
+                    } else {
+                        // showToast("Agrega productos primero."); // Linea original
+                    }
+                } else {
+                    // 2. Primera pulsación (SINGLE ENTER) - Activar temporizador
+                    enterTimer = setTimeout(() => {
+                        enterTimer = null; // Reiniciar el temporizador después del timeout
+                        
+                        // Acción de Enter Único: Añadir el producto seleccionado
+                        if (productCards[selectedIndex]) {
+                            changeQuantity(productCards[selectedIndex], 1);
+                            // showToast(`Producto ${productCards[selectedIndex].dataset.name} añadido (1x).`); // Linea original
+                        }
+                    }, DOUBLE_PRESS_TIMEOUT);
+                }
+            }
+        });
+
+
+        // --- Lógica de Modales y Cierre de Caja (Sin Cambios sustanciales) ---
+
+        // Genera el HTML de la tabla de transacciones
+        function renderTransactions() {
+            transactionsTableBody.innerHTML = ''; 
+            
+            if (transactions.length === 0) {
+                const row = transactionsTableBody.insertRow();
+                row.innerHTML = `<td colspan="4" class="py-3 px-3 text-center text-gray-500 italic">No hay transacciones registradas para hoy.</td>`;
+                return;
+            }
+
+            // Invertimos el orden para mostrar las más recientes primero
+            transactions.slice().reverse().forEach(t => {
+                const row = transactionsTableBody.insertRow();
+                row.className = 'hover:bg-gray-50';
+                
+                // Formatear hora
+                const timeOptions = { hour: '2-digit', minute: '2-digit', hour12: true };
+                const timeString = new Date(t.timestamp).toLocaleTimeString('es-VE', timeOptions);
+
+                // Generar el detalle de productos
+                const productNames = Object.keys(t.products)
+                    .filter(key => t.products[key] > 0)
+                    .map(key => `${t.products[key]}x ${key.charAt(0).toUpperCase() + key.slice(1).replace('-', ' ')}`)
+                    .join(', ');
+                
+                row.innerHTML = `
+                    <td class="py-2 px-3 text-left font-medium">${timeString}</td>
+                    <td class="py-2 px-3 text-right text-orange-600 font-semibold">${t.totalBs.toFixed(2)}</td>
+                    <td class="py-2 px-3 text-right text-green-600 font-semibold">${t.totalUsd.toFixed(2)}</td>
+                    <td class="py-2 px-3 text-left text-gray-600 text-xs truncate">${productNames}</td>
+                `;
+            });
+        }
+
+        // Función para alternar la visibilidad de las transacciones
+        function toggleTransactions() {
+            transactionsVisible = !transactionsVisible;
+            if (transactionsVisible) {
+                transactionsContainer.classList.remove('hidden');
+                toggleTransactionsBtn.textContent = 'Ocultar';
+                toggleTransactionsBtn.classList.remove('bg-gray-200');
+                toggleTransactionsBtn.classList.add('bg-blue-500', 'text-white');
+            } else {
+                transactionsContainer.classList.add('hidden');
+                toggleTransactionsBtn.textContent = 'Mostrar';
+                toggleTransactionsBtn.classList.add('bg-gray-200');
+                toggleTransactionsBtn.classList.remove('bg-blue-500', 'text-white');
+            }
+        }
+        
+        // Muestra el Modal de Reporte y actualiza sus valores
+        reportButton.addEventListener('click', () => {
+            const totalSalesUSD = dollarRate > 0 ? totalSales / dollarRate : 0;
+
+            modalTotalSalesDisplay.textContent = `Bs. ${totalSales.toFixed(2)}`;
+            modalTotalSalesUsdDisplay.textContent = `$ ${totalSalesUSD.toFixed(2)}`;
+            modalDollarRateDisplay.textContent = dollarRate.toFixed(2);
+            modalBandejaCrudaSold.textContent = totalBandejaCrudaSold;
+            modalQuesoSold.textContent = totalQuesoSold;
+            modalJugoSold.textContent = totalJugoSold;
+            modalCombosSold.textContent = totalCombosSold;
+            
+            renderTransactions(); 
+            
+            // Asegurarse de que las transacciones estén ocultas al abrir el modal
+            transactionsVisible = false;
+            transactionsContainer.classList.add('hidden');
+            toggleTransactionsBtn.textContent = 'Mostrar';
+            toggleTransactionsBtn.classList.add('bg-gray-200');
+            toggleTransactionsBtn.classList.remove('bg-blue-500', 'text-white');
+
+            reportModal.style.display = 'flex';
+        });
+
+        // Event listener para el nuevo botón de ocultar/mostrar
+        toggleTransactionsBtn.addEventListener('click', toggleTransactions);
+
+        // Cierra el Modal de Reporte
+        reportCloseBtn.addEventListener('click', () => {
+            reportModal.style.display = 'none';
+        });
+
+        // Muestra el Modal de Confirmación para Cerrar Caja
+        closeSalesBtn.addEventListener('click', () => {
+            confirmModal.style.display = 'flex';
+        });
+
+        // Cancela el cierre de caja y cierra el modal de confirmación
+        confirmNoBtn.addEventListener('click', () => {
+            confirmModal.style.display = 'none';
+        });
+
+        // Confirma el cierre de caja, reinicia las ventas y transacciones
+        confirmYesBtn.addEventListener('click', () => {
+            resetAllSales();
+            confirmModal.style.display = 'none';
+            reportModal.style.display = 'none';
+            loadPrices(); 
+            // showToast("Ventas y precios reiniciados. ¡Caja cerrada!"); // Linea original
+        });
+
+        // Función para reiniciar todos los contadores de ventas, precios y tasa del dólar
+        function resetAllSales() {
+            totalSales = 0;
+            totalBandejaCrudaSold = 0;
+            totalQuesoSold = 0;
+            totalJugoSold = 0;
+            totalCombosSold = 0;
+            saveSalesData();
+            
+            transactions = []; 
+            saveTransactions(); 
+
+            document.querySelectorAll('.product-card').forEach(card => {
+                card.dataset.price = "0.00";
+            });
+            savePrices(); 
+
+            // Reiniciar tasa del dólar al valor por defecto
+            dollarRate = 36.00;
+            saveDollarRate();
+
+            totalItems = 0;
+            totalPrice = 0;
+            document.querySelectorAll('.product-card').forEach(card => {
+                card.querySelector('.item-count').textContent = '0';
+            });
+            saveCurrentOrder(); 
+
+            updateTotalContainer();
+            
+            console.log("Caja cerrada. Valores de venta, precios, tasa y transacciones reiniciados.");
+        }
+
+
+        // --- Funciones de Edición de Precios y Tasa del Dólar ---
+
+        function handlePasswordSubmit() {
+            if (passwordInput.value === CORRECT_PASSWORD) {
+                passwordModal.style.display = 'none';
+                enterEditMode();
+                // showToast("Modo de edición activado."); // Linea original
+            } else {
+                passwordInput.value = '';
+                passwordError.classList.remove('hidden');
+                passwordInput.focus(); 
+            }
+        }
+
+        priceChangeBtn.addEventListener('click', () => {
+            if (editMode) {
+                saveChanges(); // Guarda y sale del modo edición
+            } else {
+                passwordModal.style.display = 'flex';
+                passwordInput.value = '';
+                passwordError.classList.add('hidden');
+                passwordInput.focus();
+            }
+        });
+
+        passwordSubmitBtn.addEventListener('click', handlePasswordSubmit);
+        
+        passwordInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                handlePasswordSubmit();
+            }
+        });
+
+        passwordCloseBtn.addEventListener('click', () => {
+            passwordModal.style.display = 'none';
+        });
+        
+        
+        // Función para mostrar el Toast (Notificación Temporal)
+        function showToast(message) {
+            clearTimeout(toastNotification.timer); 
+            toastMessage.textContent = message;
+            toastNotification.classList.add('show');
+
+            toastNotification.timer = setTimeout(() => {
+                toastNotification.classList.remove('show');
+            }, 3000); 
+        }
+
+
+        function enterEditMode() {
+            editMode = true;
+            priceChangeBtn.textContent = 'Guardar y Cerrar Edición';
+            priceChangeBtn.classList.remove('bg-orange-500', 'hover:bg-orange-600');
+            priceChangeBtn.classList.add('bg-green-500', 'hover:bg-green-600');
+            totalContainer.style.transform = 'translateY(100%)'; 
+            
+            // Ocultar resaltado de selección al entrar en modo edición
+            if (productCards[selectedIndex]) {
+                productCards[selectedIndex].classList.remove('selected');
+            }
+            
+            // Mostrar y configurar el control del dólar
+            dollarRateControl.classList.remove('hidden');
+            dollarRateInput.value = dollarRate.toFixed(2);
+
+            document.querySelectorAll('.product-card').forEach(card => {
+                const priceDisplay = card.querySelector('.price-display');
+                const originalPrice = parseFloat(card.dataset.price); 
+                const controls = card.querySelector('.qty-control-container'); 
+
+                if (controls) controls.style.display = 'none'; 
+                
+                const input = document.createElement('input');
+                input.type = 'number';
+                input.step = '0.01';
+                input.className = 'w-full p-2 text-center font-bold text-orange-600 bg-gray-100 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500 mt-2';
+                
+                input.placeholder = originalPrice.toFixed(2);
+                input.value = (originalPrice === 0) ? '' : originalPrice.toFixed(2); 
+                
+                input.addEventListener('focus', function() {
+                    if (parseFloat(this.value) === 0) {
+                        this.value = '';
+                    }
+                });
+
+                input.addEventListener('blur', function() {
+                    if (this.value.trim() === '' || isNaN(parseFloat(this.value))) {
+                        this.value = '0.00';
+                    }
+                });
+
+                if (priceDisplay) {
+                     // Reemplazamos el display con el input y le damos el estilo
+                    const infoContainer = card.querySelector('.info-container');
+                    const nameH2 = infoContainer.querySelector('h2');
+                    
+                    if (priceDisplay) priceDisplay.remove(); // Quitamos el span de precio
+
+                    const currentPriceInput = infoContainer.querySelector('input[type="number"]');
+                    if (currentPriceInput) currentPriceInput.remove(); // Limpieza en caso de múltiples entradas
+
+                    infoContainer.appendChild(input);
+                    input.classList.remove('mt-2');
+                    input.classList.add('text-left', 'pl-2', 'text-xl'); 
+                    input.style.backgroundColor = '#fff';
+                    input.style.border = '1px solid #ccc';
+                    input.style.borderRadius = '0.5rem';
+                    input.style.padding = '0.5rem';
+                    input.style.marginTop = '0.5rem';
+                    input.style.width = '100%';
+                    input.style.boxShadow = '0 0 5px rgba(249, 115, 22, 0.5)';
+                }
+            });
+        }
+
+        function exitEditMode() {
+            editMode = false;
+            priceChangeBtn.textContent = 'Cambio de Precios';
+            priceChangeBtn.classList.remove('bg-green-500', 'hover:bg-green-600');
+            priceChangeBtn.classList.add('bg-orange-500', 'hover:bg-orange-600');
+            
+            // Re-aplicar la selección visual al salir de edición
+            if (productCards[selectedIndex]) {
+                productCards[selectedIndex].classList.add('selected');
+            }
+            
+            // 1. Guardar y ocultar el control del dólar
+            let newRateValue = parseFloat(dollarRateInput.value);
+            if (isNaN(newRateValue) || newRateValue <= 0) {
+                newRateValue = 36.00; // Valor de seguridad
+            }
+            dollarRate = newRateValue;
+            saveDollarRate();
+            dollarRateControl.classList.add('hidden');
+
+
+            document.querySelectorAll('.product-card').forEach(card => {
+                const infoContainer = card.querySelector('.info-container');
+                const priceInput = infoContainer ? infoContainer.querySelector('input[type="number"]') : null;
+                const controls = card.querySelector('.qty-control-container');
+
+                if (controls) controls.style.display = 'flex'; 
+                
+                if (priceInput) {
+                    if (priceInput.value.trim() === '') {
+                        priceInput.value = '0.00';
+                    }
+
+                    let newPriceValue = parseFloat(priceInput.value);
+                    if (isNaN(newPriceValue) || newPriceValue < 0) {
+                        newPriceValue = 0.00; 
+                    }
+
+                    const newPrice = newPriceValue.toFixed(2);
+                    
+                    card.dataset.price = newPrice;
+                    
+                    const span = document.createElement('span');
+                    span.className = 'text-xl font-bold text-orange-600 price-display';
+                    span.textContent = `Bs. ${newPrice}`;
+                    
+                    priceInput.parentNode.replaceChild(span, priceInput);
+                }
+            });
+            
+            savePrices();
+            updateTotalContainer();
+            // showToast("Precios y tasa de cambio guardados."); // Linea original
+        }
+
+        function saveChanges() {
+            exitEditMode();
+        }
+
+
+        // --- Lógica de Pedidos (Ventas y Transacciones) ---
+
+        /**
+         * Maneja el cambio de cantidad por +/- 1 y actualiza los totales.
+         */
+        function changeQuantity(card, amount) {
+            const itemCountSpan = card.querySelector('.item-count');
+            const oldCount = parseInt(itemCountSpan.textContent);
+            const newCount = Math.max(0, oldCount + amount);
+
+            if (newCount !== oldCount) {
+                const price = parseFloat(card.dataset.price); 
+                const priceChange = (newCount - oldCount) * price;
+
+                totalItems += (newCount - oldCount);
+                totalPrice += priceChange;
+
+                if (totalItems < 0) totalItems = 0;
+                if (totalPrice < 0) totalPrice = 0;
+
+                itemCountSpan.textContent = newCount;
+                updateTotalContainer();
+            }
+        }
+        
+        // Función para registrar la transacción y comenzar una nueva venta (Pagar)
+        function startNewSale() {
+            if (totalItems === 0) {
+                // showToast("El carrito está vacío. Agrega productos para realizar una venta."); // Linea original
+                return;
+            }
+
+            const productCounters = {};
+            const productsDetail = {}; // Para el registro de la transacción
+
+            const productCards = document.querySelectorAll('.product-card');
+            productCards.forEach(card => {
+                const productKey = card.dataset.product;
+                const count = parseInt(card.querySelector('.item-count').textContent);
+                
+                if (count > 0) {
+                    productCounters[productKey] = count;
+                    productsDetail[card.dataset.name] = count;
+                }
+            });
+
+            // 1. Registrar la Transacción
+            const saleTotalBs = totalPrice;
+            const saleTotalUsd = dollarRate > 0 ? saleTotalBs / dollarRate : 0;
+            
+            const transactionRecord = {
+                timestamp: new Date().toISOString(),
+                totalBs: saleTotalBs,
+                totalUsd: saleTotalUsd,
+                dollarRateUsed: dollarRate,
+                products: productsDetail 
+            };
+            transactions.push(transactionRecord);
+            saveTransactions();
+
+            // 2. Acumular a las ventas totales
+            totalBandejaCrudaSold += (productCounters['bandeja-cruda'] || 0);
+            totalQuesoSold += (productCounters['queso'] || 0);
+            totalJugoSold += (productCounters['jugo'] || 0);
+            totalCombosSold += (productCounters['combos'] || 0);
+            totalSales += saleTotalBs;
+            saveSalesData();
+
+            // 3. Reiniciar el pedido actual
+            totalItems = 0;
+            totalPrice = 0;
+            productCards.forEach(card => {
+                card.querySelector('.item-count').textContent = '0';
+            });
+            saveCurrentOrder(); 
+            updateTotalContainer();
+            
+            // 4. Mostrar el Toast
+            // showToast(`¡Venta Exitosa! Bs. ${saleTotalBs.toFixed(2)} / $ ${saleTotalUsd.toFixed(2)}`); // Linea original
+        }
+
+        // --- Event Listener Único para Controles de Cantidad y Modal ---
+        productList.addEventListener('click', (e) => {
+            if (editMode || passwordModal.style.display === 'flex') return;
+            
+            const target = e.target;
+            const productCard = target.closest('.product-card');
+
+            if (!productCard) return;
+
+            const actionElement = target.closest('[data-action]');
+            const action = actionElement ? actionElement.dataset.action : null;
+            
+            // Al hacer clic con el mouse, también actualizamos el índice seleccionado
+            const clickedIndex = Array.from(productCards).indexOf(productCard);
+            if (clickedIndex !== -1 && clickedIndex !== selectedIndex) {
+                 // Si se hace click en una tarjeta diferente, se selecciona antes de la accion
+                 updateSelection(clickedIndex, false); 
+            }
+
+            if (action === 'increment') {
+                changeQuantity(productCard, 1);
+            } else if (action === 'decrement') {
+                changeQuantity(productCard, -1);
+            } else if (action === 'open-modal') {
+                currentProductCard = productCard;
+                const currentCount = parseInt(currentProductCard.querySelector('.item-count').textContent);
+                const productName = currentProductCard.querySelector('h2').textContent;
+
+                quantityModalTitle.textContent = `Cantidad para ${productName}`;
+                currentQuantityDisplay.textContent = currentCount;
+                quantityInput.value = currentCount > 0 ? currentCount : ''; 
+                quantityError.classList.add('hidden');
+                
+                quantityModal.style.display = 'flex';
+                setTimeout(() => quantityInput.focus(), 100); 
+            }
+        });
+
+        // Evento para cerrar el modal de cantidad
+        quantityCloseBtn.addEventListener('click', () => {
+            quantityModal.style.display = 'none';
+            currentProductCard = null;
+        });
+
+        // Función que maneja el envío de la cantidad manualmente
+        function handleQuantitySubmit() {
+            if (!currentProductCard) return;
+
+            const rawValue = quantityInput.value.trim();
+            const newCount = parseInt(rawValue);
+
+            if (rawValue === '' || isNaN(newCount) || newCount < 0) {
+                quantityError.textContent = 'Por favor, ingresa un número entero no negativo.';
+                quantityError.classList.remove('hidden');
+                quantityInput.focus();
+                return;
+            }
+
+            quantityError.classList.add('hidden');
+            
+            const itemCountSpan = currentProductCard.querySelector('.item-count');
+            const oldCount = parseInt(itemCountSpan.textContent);
+            const price = parseFloat(currentProductCard.dataset.price); 
+            const quantityDifference = newCount - oldCount;
+
+            if (quantityDifference === 0) {
+                quantityModal.style.display = 'none';
+                currentProductCard = null;
+                return;
+            }
+
+            totalItems += quantityDifference;
+            totalPrice += (quantityDifference * price);
+            
+            if (totalItems < 0) totalItems = 0;
+            if (totalPrice < 0) totalPrice = 0;
+
+            itemCountSpan.textContent = newCount;
+            
+            updateTotalContainer(); 
+            
+            quantityModal.style.display = 'none';
+            currentProductCard = null;
+        }
+
+        quantitySubmitBtn.addEventListener('click', handleQuantitySubmit);
+        quantityInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                handleQuantitySubmit();
+            }
+        });
+
+        // Evento para el boton "Pagar"
+        payButton.addEventListener('click', startNewSale);
+
+        // Funcion para actualizar el UI del contenedor total
+        function updateTotalContainer(shouldSave = true) {
+            const usdPrice = dollarRate > 0 ? totalPrice / dollarRate : 0;
+
+            if (totalItems > 0) {
+                totalItemsSpan.textContent = totalItems;
+                totalPriceSpan.textContent = totalPrice.toFixed(2);
+                totalUsdPriceSpan.textContent = usdPrice.toFixed(2);
+                totalContainer.style.transform = 'translateY(0)';
+            } else {
+                totalItemsSpan.textContent = totalItems;
+                totalPriceSpan.textContent = totalPrice.toFixed(2);
+                totalUsdPriceSpan.textContent = usdPrice.toFixed(2);
+                totalContainer.style.transform = 'translateY(100%)';
+            }
+
+            if (shouldSave) {
+                saveCurrentOrder(); 
+            }
+        }
+        
+        // --- NUEVAS FUNCIONES DE COMPARTIR E IMPRIMIR ---
+
+        /**
+         * Genera un resumen de texto plano del reporte de ventas.
+         * @returns {string} El reporte formateado.
+         */
+        function generateReportSummary() {
+            const date = new Date().toLocaleDateString('es-VE', { year: 'numeric', month: 'long', day: 'numeric' });
+            
+            // 1. Datos principales
+            let summary = `*-- REPORTE DE VENTAS - ${date} --*\n\n`;
+            summary += `📊 *RESUMEN GENERAL*\n`;
+            summary += `Total Venta: Bs. ${totalSales.toFixed(2)}\n`;
+            summary += `Equivalente: $ ${(dollarRate > 0 ? totalSales / dollarRate : 0).toFixed(2)}\n`;
+            summary += `Tasa Dólar: Bs. ${dollarRate.toFixed(2)} / $1\n\n`;
+
+            // 2. Unidades Vendidas
+            summary += `📦 *UNIDADES VENDIDAS*\n`;
+            summary += `Bandejas Crudas: ${totalBandejaCrudaSold}\n`;
+            summary += `Combos De Pasteles: ${totalQuesoSold}\n`;
+            summary += `Jugo Natural: ${totalJugoSold}\n`;
+            summary += `Pasteles Por Unidad: ${totalCombosSold}\n\n`;
+
+            // 3. Transacciones (detalle)
+            summary += `🧾 *DETALLE DE TRANSACCIONES* (${transactions.length} total)\n`;
+            
+            if (transactions.length === 0) {
+                summary += 'No hay transacciones registradas.\n';
+            } else {
+                // Invertimos el orden para mostrar las más recientes primero
+                transactions.slice().reverse().forEach((t, index) => {
+                    const timeOptions = { hour: '2-digit', minute: '2-digit', hour12: true };
+                    const timeString = new Date(t.timestamp).toLocaleTimeString('es-VE', timeOptions);
+
+                    const productNames = Object.keys(t.products)
+                        .filter(key => t.products[key] > 0)
+                        .map(key => `${t.products[key]}x ${key}`)
+                        .join(', ');
+
+                    summary += `\n*Venta #${transactions.length - index}* (${timeString})\n`;
+                    summary += `Monto: Bs. ${t.totalBs.toFixed(2)} ($ ${t.totalUsd.toFixed(2)})\n`;
+                    summary += `Productos: ${productNames}\n`;
+                });
+            }
+            
+            return encodeURIComponent(summary); // Codificar para la URL de WhatsApp
+        }
+
+        /**
+         * Comparte el reporte de ventas completo a través de WhatsApp.
+         */
+        whatsappShareBtn.addEventListener('click', () => {
+            const reportText = generateReportSummary();
+            const whatsappUrl = `https://wa.me/?text=${reportText}`;
+            window.open(whatsappUrl, '_blank');
+        });
+
+        /**
+         * Imprime el reporte de ventas completo.
+         */
+        printReportBtn.addEventListener('click', () => {
+            // Aseguramos que las transacciones sean visibles antes de imprimir
+            transactionsContainer.classList.remove('hidden');
+            
+            // Usamos window.print()
+            window.print();
+            
+            // Volvemos a ocultar las transacciones después de imprimir (si estaban ocultas previamente)
+            if (!transactionsVisible) {
+                transactionsContainer.classList.add('hidden');
+            }
+        });
+        
+        // --- FIN NUEVAS FUNCIONES ---
+    </script>
+</body>
+</html>
